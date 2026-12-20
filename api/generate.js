@@ -1,6 +1,15 @@
 const MODEL = process.env.MODEL_NAME || 'claude-sonnet-5-5';
 const MAX_PROMPT_CHARS = 6000;
 
+// Yeni modeller çıktıyı bazen ```html / ```markdown bloğuna sarıyor.
+// Site bunu ham metin gösterdiği için baştaki ve sondaki çit işaretlerini temizle.
+function cleanOutput(text) {
+  let t = String(text).trim();
+  const fence = t.match(/^```[a-zA-Z]*\s*\n([\s\S]*?)\n?```$/);
+  if (fence) t = fence[1].trim();
+  return t;
+}
+
 export default async function handler(req, res) {
   // Site ve API aynı domain'de olduğu için CORS gerekmez.
   // Başka bir domain'den çağıracaksan Vercel'de ALLOWED_ORIGIN tanımla.
@@ -33,7 +42,10 @@ export default async function handler(req, res) {
       },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: 1500,
+        // Sonnet/Haiku 5.5 varsayılan olarak düşünür ve düşünme token'ları max_tokens'a dahildir.
+        // Düşük effort + yüksek limit, cevabın yarıda kesilmesini önler.
+        max_tokens: 4096,
+        output_config: { effort: 'low' },
         messages: [{ role: 'user', content: prompt }]
       })
     });
@@ -47,10 +59,14 @@ export default async function handler(req, res) {
 
     const data = await response.json();
     const textBlock = (data.content || []).find((b) => b.type === 'text');
+    if (data.stop_reason === 'max_tokens') {
+      console.error('Çıktı max_tokens sınırında kesildi');
+      return res.status(502).json({ error: 'Belge tamamlanamadı, lütfen tekrar deneyin.' });
+    }
     if (!textBlock) {
       return res.status(502).json({ error: 'Boş yanıt alındı, lütfen tekrar deneyin.' });
     }
-    return res.status(200).json({ result: textBlock.text });
+    return res.status(200).json({ result: cleanOutput(textBlock.text) });
   } catch (err) {
     console.error('Sunucu hatası:', err.message);
     return res.status(500).json({ error: 'Bir hata oluştu, lütfen tekrar deneyin.' });
