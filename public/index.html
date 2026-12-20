@@ -457,6 +457,7 @@ YAZIM VE FORMAT KURALLARI:
    - Sağ altta isim-soyisim ve imza alanı.
    - Sol altta T.C. No, Adres, Telefon bilgileri için boşluklar.
 5. TON: ${tonMap[v('ton')]} — resmiyetten asla ödün verme.
+BİÇİM İŞARETLERİ: Markdown başlık/liste veya kod bloğu KULLANMA. Sağa yaslı satır için <div align="right">...</div>, ortalı satır için <div align="center">...</div>, kalın yazı için **...** kullan. Başka HTML etiketi ve &nbsp; yazma; paragraf girintisi için 4 boşluk kullan.
 EKSTRA KATMA DEĞER (BELGE SONUNA EKLE):
 Metin bittikten sonra "---" ayırıcı çizgi çek ve şu iki bölümü mutlaka ekle:
 - [GEREKLİ EKLER]: Dilekçeye eklenecek belgeleri maddeler halinde listele.
@@ -500,7 +501,7 @@ async function generate(){
     const data=await res.json();lastOutput=data.result;
     if(!devMode){credits--;localStorage.setItem('yaziuret_credits',credits);document.getElementById('credit-display').textContent=credits;}
     loading.style.display='none';outputSection.style.display='block';step3back.style.display='block';
-    document.getElementById('output-doc').textContent=lastOutput;
+    document.getElementById('output-doc').innerHTML=renderDoc(lastOutput);
     document.getElementById('output-title').textContent=typeLabels[selectedType];
     if(credits===0){const notice=document.createElement('div');notice.className='notice-box';notice.innerHTML='Son ücretsiz hakkını kullandın. Devam etmek için <a href="#fiyat" style="color:var(--amber);font-weight:500;">Pro planı al →</a>';outputSection.insertBefore(notice,outputSection.firstChild);}
   }catch(err){
@@ -508,8 +509,30 @@ async function generate(){
   }
 }
 
+// Model çıktısını güvenli göster: önce her şeyi escape et,
+// sonra sadece bilinen biçim işaretlerini (hizalama, kalın) geri aç.
+function escapeHtml(t){return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function normalizeOutput(t){
+  let x=String(t).replace(/\r/g,'').trim();
+  const f=x.match(/^```[a-zA-Z]*\s*\n([\s\S]*?)\n?```$/);
+  if(f)x=f[1].trim();
+  return x.replace(/&nbsp;/g,'\u00a0').replace(/<br\s*\/?>/gi,'\n');
+}
+function renderDoc(t){
+  let x=escapeHtml(normalizeOutput(t));
+  x=x.replace(/&lt;div align="?(right|center|left)"?&gt;([\s\S]*?)&lt;\/div&gt;/gi,(m,a,c)=>'<div style="text-align:'+a.toLowerCase()+'">'+c.trim()+'</div>');
+  x=x.replace(/&lt;(strong|b)&gt;([\s\S]*?)&lt;\/\1&gt;/gi,'<b>$2</b>');
+  x=x.replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>');
+  x=x.replace(/&lt;\/?(?:p|span|em|i|u|h[1-6]|div|center)[^&]*?&gt;/gi,'');
+  x=x.replace(/\n?(<div style="text-align:[^"]+">[\s\S]*?<\/div>)\n?/g,'$1');
+  return x;
+}
+function plainText(t){
+  return normalizeOutput(t).replace(/<\/?(?:div|strong|b|p|span|em|i|u|h[1-6]|center)[^>]*>/gi,'').replace(/\*\*([^*\n]+)\*\*/g,'$1').replace(/\u00a0/g,' ');
+}
+
 function copyOutput(){
-  navigator.clipboard.writeText(lastOutput).then(()=>{
+  navigator.clipboard.writeText(plainText(lastOutput)).then(()=>{
     const btn=document.getElementById('copy-btn');btn.textContent='✓ Kopyalandı';setTimeout(()=>btn.textContent='Kopyala',2000);
   });
 }
@@ -547,7 +570,7 @@ function downloadPDF(){
 </style>
 </head>
 <body>
-<pre>${lastOutput.replace(/`/g, '\`')}</pre>
+<pre>${renderDoc(lastOutput)}</pre>
 <script>
   window.onload = function(){ window.print(); }
 <\/script>
